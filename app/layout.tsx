@@ -136,7 +136,9 @@ export default function RootLayout({
   return (
     <LanguageProvider>
       <head>
-        <meta httpEquiv="Content-Security-Policy" content={CONTENT_SECURITY_POLICY} />
+        <meta httpEquiv="Content-Security-Policy" content={process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_TSOVA_PREVIEW === 'on'
+          ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:8785").replace('upgrade-insecure-requests', '').replace("script-src 'self'", "script-src 'self' 'unsafe-eval'")
+          : CONTENT_SECURITY_POLICY} />
       </head>
       <body className={inter.className}>
         <script

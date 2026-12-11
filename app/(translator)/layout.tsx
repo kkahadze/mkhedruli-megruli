@@ -1,5 +1,7 @@
 'use client'
 
+import { isSavedLanguagePairEnabled } from '@/utils/savedLanguagePair'
+import { tsovaScript, tsovaLatin } from '@/utils/tsovaScript'
 import { useState, useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { mkhedruliToLatinized, latinizedToMkhedruli, isGeorgianScript } from '@/utils/transliterate'
 import Navbar from '@/components/Navbar'
@@ -59,7 +61,9 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   const [sourceChoice, setSourceLanguage] = useState<TranslationLanguage | null>(null)
   const [targetChoice, setTargetLanguage] = useState<TranslationLanguage | null>(null)
   const sourceLanguage = sourceChoice ?? (language === 'ka' ? 'georgian' : 'english')
-  const targetLanguage = targetChoice ?? 'mingrelian'
+  const preview = process.env.NEXT_PUBLIC_TSOVA_PREVIEW === 'on'
+  const tsovaLabel = language === 'ka' ? 'წოვათუშური' : 'Tsova Tush'
+  const targetLanguage = targetChoice ?? (preview ? 'tsova_tush' : 'mingrelian')
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL)
   const [openaiKey, setOpenaiKey] = useState('')
   const [anthropicKey, setAnthropicKey] = useState('')
@@ -76,27 +80,33 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
     mingrelian_latinized: string
     mingrelian_mkhedruli: string
     georgian: string
+    translated_text: string
     english: string
   } | null>(null)
 
   const languageOptions = useMemo(
     () =>
       [
+        ...(preview ? [{ value: 'tsova_tush' as TranslationLanguage, label: tsovaLabel }] : []),
         { value: 'mingrelian' as TranslationLanguage, label: t('mingrelian') },
         { value: 'georgian' as TranslationLanguage, label: t('georgian') },
         { value: 'english' as TranslationLanguage, label: t('english') },
       ],
-    [t]
+    [t, preview, tsovaLabel]
   )
 
+  const compatiblePartner = (next: TranslationLanguage, other: TranslationLanguage, previous: TranslationLanguage) => {
+    return next === other ? previous : other
+  }
+
   const setSourceLanguageSafe = (next: TranslationLanguage) => {
-    const target = next === targetLanguage ? (next === 'mingrelian' ? 'georgian' : 'mingrelian') : targetLanguage
+    const target = compatiblePartner(next, targetLanguage, sourceLanguage)
     setSourceLanguage(next)
     setTargetLanguage(target)
   }
 
   const setTargetLanguageSafe = (next: TranslationLanguage) => {
-    const source = next === sourceLanguage ? (next === 'mingrelian' ? 'georgian' : 'mingrelian') : sourceLanguage
+    const source = compatiblePartner(next, sourceLanguage, targetLanguage)
     setSourceLanguage(source)
     setTargetLanguage(next)
   }
@@ -110,7 +120,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
 
     const source = localStorage.getItem('mingrelian_source_lang')
     const target = localStorage.getItem('mingrelian_target_lang')
-    if (isTranslationLanguage(source) && isTranslationLanguage(target) && source !== target) {
+    if (isTranslationLanguage(source) && isTranslationLanguage(target) && isSavedLanguagePairEnabled(source, target, preview)) {
       setSourceLanguage(source)
       setTargetLanguage(target)
     }
@@ -154,6 +164,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   const inputTransliteration = useMemo(() => {
     if (!inputText.trim()) return ''
     if (sourceLanguage === 'english') return ''
+    if (sourceLanguage === 'tsova_tush') return isGeorgianScript(inputText) ? tsovaLatin(inputText) : tsovaScript(inputText)
     
     const isGeorgian = isGeorgianScript(inputText)
     if (isGeorgian) {
@@ -164,6 +175,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   }, [inputText, sourceLanguage])
 
   const resultTransliteration = useMemo(() => {
+    if (result && targetLanguage === 'tsova_tush') return tsovaLatin(result.translated_text)
     if (!result || targetLanguage !== 'mingrelian') return ''
     return result.mingrelian_latinized || mkhedruliToLatinized(result.mingrelian_mkhedruli)
   }, [result, targetLanguage])
@@ -218,7 +230,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
 
     const reasoningEffort = getReasoningEffortForModel(selectedModel)
     const requestBody = {
-      prompt: inputText,
+      prompt: sourceLanguage === 'tsova_tush' ? tsovaLatin(inputText) : inputText,
       api_key: apiKey,
       source_language: sourceLanguage,
       target_language: targetLanguage,
@@ -285,6 +297,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
                 // Final result received
                 finalResult = event.result
               } else if (event.error) {
+                if (requestId !== requestIdRef.current) return
                 console.error('API error:', event.error)
                 setError(`${t('apiError')}: ${event.error}`)
                 setLoading(false)
@@ -446,7 +459,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
               
               // Swap text content if there's a result
               if (result) {
-                let outputText = ''
+                let outputText = targetLanguage === 'tsova_tush' ? tsovaScript(result.translated_text) : result.translated_text
                 
                 // Get the output text based on current target language
                 if (targetLanguage === 'mingrelian') {
@@ -554,14 +567,14 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
           {result && (
             <div className="space-y-4">
               {/* Show result based on target language */}
-              {targetLanguage === 'mingrelian' && (
+              {(targetLanguage === 'mingrelian' || targetLanguage === 'tsova_tush') && (
                 <div className="flex min-h-[292px] flex-col rounded-lg border border-[color:var(--border)] bg-[var(--surface)] p-5">
                   <div className="mb-4 text-xs font-medium text-[var(--muted)]">
-                    {t('mingrelian')}
+                    {targetLanguage === 'tsova_tush' ? tsovaLabel : t('mingrelian')}
                   </div>
                   <div className="relative flex-1">
                     <div className="min-h-[170px] pb-10 text-lg leading-relaxed text-[var(--foreground)]">
-                      {result.mingrelian_mkhedruli || (result.mingrelian_latinized && latinizedToMkhedruli(result.mingrelian_latinized))}
+                      {targetLanguage === 'tsova_tush' ? tsovaScript(result.translated_text) : result.mingrelian_mkhedruli || (result.mingrelian_latinized && latinizedToMkhedruli(result.mingrelian_latinized))}
                     </div>
                     {resultTransliteration && (
                       <div className="absolute bottom-0 left-0 right-0 rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs italic text-[var(--muted)]">

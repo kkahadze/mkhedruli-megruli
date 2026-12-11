@@ -11,6 +11,16 @@ A modern Next.js application for translating Mingrelian text to Georgian and Eng
 - 📱 Responsive design
 - 🔄 Automatic transliteration to latinized script
 
+## Optional Tsova Tush preview
+
+The public picker hides Tsova Tush by default. To try it locally, start a compatible Argo backend with both language packs enabled and allow the origin `http://127.0.0.1:3017`. Then run the frontend with the preview flag.
+
+```sh
+NEXT_PUBLIC_TSOVA_PREVIEW=on NEXT_PUBLIC_API_URL=http://127.0.0.1:8785 npm run dev -- --hostname 127.0.0.1 --port 3017
+```
+
+Open [the local translator](http://127.0.0.1:3017/), select Mingrelian → Tsova Tush and enter `მა ნინო მჯოხო. სი მუჭო რექ?`. Check that the answer appears in Mkhedruli with Latin underneath, then swap languages. The browser sends one request per translation. The backend connects these two languages through English using up to two model calls with the default server-funded settings.
+
 ## Getting Started
 
 ### Installation

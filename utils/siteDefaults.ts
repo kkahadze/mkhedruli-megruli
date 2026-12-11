@@ -1,6 +1,6 @@
 import type { Language } from '@/utils/translations'
 
-export const TRANSLATION_LANGUAGES = ['mingrelian', 'georgian', 'english'] as const
+export const TRANSLATION_LANGUAGES = ['mingrelian', 'georgian', 'english', 'tsova_tush'] as const
 
 export type TranslationLanguage = (typeof TRANSLATION_LANGUAGES)[number]
 
