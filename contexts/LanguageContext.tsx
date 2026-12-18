@@ -16,7 +16,7 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  const routeLanguage = pathname === translatorUrls.ka ? 'ka' : pathname === translatorUrls.en ? 'en' : null
+  const routeLanguage = pathname === translatorUrls.ka || pathname.startsWith('/ka/') ? 'ka' : pathname === '/updates' ? null : 'en'
   const [preferredLanguage, setLanguageState] = useState<Language>('en')
   const language = routeLanguage ?? preferredLanguage
 

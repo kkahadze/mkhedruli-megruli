@@ -1,14 +1,18 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { mkhedruliToLatinized, latinizedToMkhedruli, isGeorgianScript } from '@/utils/transliterate'
+import { mkhedruliToLatinized, latinizedToMkhedruli } from '@/utils/transliterate'
 import Navbar from '@/components/Navbar'
 import SettingsModal from '@/components/SettingsModal'
 import { useLanguage } from '@/contexts/LanguageContext'
-import {
-  isTranslationLanguage,
-  type TranslationLanguage,
-} from '@/utils/siteDefaults'
+import { isTranslationLanguage } from '@/utils/siteDefaults'
+import { usePathname, useRouter } from 'next/navigation'
+import { choose, isRegional, names, pairTool, pathTool, startPair, title, url, type Code, type Pair, type Side } from '@/utils/languagePairs'
+import { tsovaScript } from '@/utils/tsovaScript'
+import LanguageTabs from '@/components/LanguageBar'
+import './languageMenu.css'
+
+import {apiCode, parseTranslation, promptFor, TranslationIssue, type DisplayAnswer} from '@/utils/verifiedTranslation'
 import {
   DEFAULT_MODEL,
   getReasoningEffortForModel,
@@ -56,10 +60,22 @@ const getAnonymousVisitorId = () => {
 export default function TranslatorLayout({ children }: { children: ReactNode }) {
   const { language, t } = useLanguage()
   const [inputText, setInputText] = useState('')
-  const [sourceChoice, setSourceLanguage] = useState<TranslationLanguage | null>(null)
-  const [targetChoice, setTargetLanguage] = useState<TranslationLanguage | null>(null)
-  const sourceLanguage = sourceChoice ?? (language === 'ka' ? 'georgian' : 'english')
-  const targetLanguage = targetChoice ?? 'mingrelian'
+  const path = usePathname()
+  const router = useRouter()
+  const tool = pathTool(path)
+  const heading = title(tool,language)
+  const [pairs,setPairs] = useState<Partial<Record<typeof tool, Pair>>>({})
+  const pair = pairs[tool] ?? startPair(tool,language)
+  const {from:sourceLanguage,to:targetLanguage} = pair
+
+  const usesEnglish = isRegional(sourceLanguage) && isRegional(targetLanguage)
+
+  function go(next:Pair) {
+    const key = pairTool(next)
+    setPairs(prev=>({...prev,[key]:next}))
+    if (key !== tool) router.push(url(key,language),{scroll:false})
+  }
+  function pick(side:Side,code:Code) { go(choose(pair,side,code)) }
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL)
   const [openaiKey, setOpenaiKey] = useState('')
   const [anthropicKey, setAnthropicKey] = useState('')
@@ -72,34 +88,10 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [preferencesReady, setPreferencesReady] = useState(false)
-  const [result, setResult] = useState<{
-    mingrelian_latinized: string
-    mingrelian_mkhedruli: string
-    georgian: string
-    english: string
-  } | null>(null)
-
-  const languageOptions = useMemo(
-    () =>
-      [
-        { value: 'mingrelian' as TranslationLanguage, label: t('mingrelian') },
-        { value: 'georgian' as TranslationLanguage, label: t('georgian') },
-        { value: 'english' as TranslationLanguage, label: t('english') },
-      ],
-    [t]
-  )
-
-  const setSourceLanguageSafe = (next: TranslationLanguage) => {
-    const target = next === targetLanguage ? (next === 'mingrelian' ? 'georgian' : 'mingrelian') : targetLanguage
-    setSourceLanguage(next)
-    setTargetLanguage(target)
-  }
-
-  const setTargetLanguageSafe = (next: TranslationLanguage) => {
-    const source = next === sourceLanguage ? (next === 'mingrelian' ? 'georgian' : 'mingrelian') : sourceLanguage
-    setSourceLanguage(source)
-    setTargetLanguage(next)
-  }
+  const [answer,setAnswer] = useState<(DisplayAnswer & {request:string}) | null>(null)
+  const request = JSON.stringify([sourceLanguage,targetLanguage,inputText,selectedModel])
+  // Effects run after paint. Never relabel the previous result for that one frame.
+  const result = answer?.request===request ? answer : null
 
   // Load saved preferences
   useEffect(() => {
@@ -111,8 +103,8 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
     const source = localStorage.getItem('mingrelian_source_lang')
     const target = localStorage.getItem('mingrelian_target_lang')
     if (isTranslationLanguage(source) && isTranslationLanguage(target) && source !== target) {
-      setSourceLanguage(source)
-      setTargetLanguage(target)
+      const saved = {from:source,to:target}
+      setPairs({[pairTool(saved)]: saved})
     }
     setSelectedModel(loadSelectedModel(localStorage))
     setPreferencesReady(true)
@@ -125,12 +117,13 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   }, [preferencesReady, selectedModel])
 
   useEffect(() => {
-    if (preferencesReady && sourceChoice) localStorage.setItem('mingrelian_source_lang', sourceChoice)
-  }, [preferencesReady, sourceChoice])
-
-  useEffect(() => {
-    if (preferencesReady && targetChoice) localStorage.setItem('mingrelian_target_lang', targetChoice)
-  }, [preferencesReady, targetChoice])
+    // Visiting another language must never replace the homepage preference.
+    const saved = pairs.mingrelian
+    if (preferencesReady && saved && isTranslationLanguage(saved.from) && isTranslationLanguage(saved.to)) {
+      localStorage.setItem('mingrelian_source_lang', saved.from)
+      localStorage.setItem('mingrelian_target_lang', saved.to)
+    }
+  }, [preferencesReady, pairs.mingrelian])
 
   const getProvider = () => {
     return models.find(m => m.value === selectedModel)?.provider || 'openai'
@@ -150,23 +143,22 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
     return getApiKeyForProvider(getProvider()).length > 0
   }
 
-  // Live transliteration for input (only for Georgian/Mingrelian)
+  // Use the Tsova-Tush script conventions for the input preview too.
   const inputTransliteration = useMemo(() => {
     if (!inputText.trim()) return ''
     if (sourceLanguage === 'english') return ''
     
-    const isGeorgian = isGeorgianScript(inputText)
+    const isGeorgian = /[ა-ჿᲐ-Ჿ]/.test(inputText)
+    if (sourceLanguage === 'tsova-tush') {
+      return isGeorgian ? promptFor(inputText,sourceLanguage) : tsovaScript(inputText)
+    }
+    if (sourceLanguage === 'svan' && !isGeorgian) return ''
     if (isGeorgian) {
       return mkhedruliToLatinized(inputText)
     } else {
       return latinizedToMkhedruli(inputText)
     }
   }, [inputText, sourceLanguage])
-
-  const resultTransliteration = useMemo(() => {
-    if (!result || targetLanguage !== 'mingrelian') return ''
-    return result.mingrelian_latinized || mkhedruliToLatinized(result.mingrelian_mkhedruli)
-  }, [result, targetLanguage])
 
   const handleTranslate = async () => {
     if (debounceTimerRef.current) {
@@ -184,6 +176,13 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
     const apiKey = SHOW_SETTINGS 
       ? userApiKey
       : ''
+
+    if (usesEnglish && (selectedModel !== DEFAULT_MODEL || apiKey)) {
+      setError(language === 'ka'
+        ? 'ამ ენებს შორის თარგმნისთვის პარამეტრებში აირჩიეთ GPT-6 Astra და დატოვეთ API გასაღების ველი ცარიელი.'
+        : 'For this language pair, choose GPT-6 Astra in Settings and leave the API key blank.')
+      return
+    }
 
     if (SHOW_SETTINGS && !selectedModelSupportsServerKey() && !userApiKey) {
       const providerName = provider === 'anthropic' ? 'Anthropic' : 'OpenAI'
@@ -210,6 +209,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
       return
     }
 
+    setAnswer(null)
     setError('')
     setLoading(true)
 
@@ -218,10 +218,10 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
 
     const reasoningEffort = getReasoningEffortForModel(selectedModel)
     const requestBody = {
-      prompt: inputText,
+      prompt: promptFor(inputText,sourceLanguage),
       api_key: apiKey,
-      source_language: sourceLanguage,
-      target_language: targetLanguage,
+      source_language: apiCode(sourceLanguage),
+      target_language: apiCode(targetLanguage),
       model: selectedModel,
       provider: provider,
       visitor_id: getAnonymousVisitorId(),
@@ -243,77 +243,26 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
         signal: controller.signal
       })
 
-      clearTimeout(timeoutId)
-      if (!response.ok) {
-        const errorData = await response.json()
-        setError(`${t('apiError')}: ${errorData.detail || response.statusText}`)
-        setLoading(false)
-        return
+      if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
+        throw new TranslationIssue('unavailable')
       }
-
-      // Read streaming response
-      const reader = response.body?.getReader()
-      const decoder = new TextDecoder()
-      
-      if (!reader) {
-        setError(t('noResult'))
-        setLoading(false)
-        return
-      }
-
-      let buffer = ''
-      let finalResult = null
-
-      while (true) {
-        const { done, value } = await reader.read()
-        
-        if (done) break
-        
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        
-        // Process complete lines, keep incomplete line in buffer
-        buffer = lines.pop() || ''
-        
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const jsonStr = line.slice(6) // Remove 'data: ' prefix
-            try {
-              const event = JSON.parse(jsonStr)
-              
-              if (event.result) {
-                // Final result received
-                finalResult = event.result
-              } else if (event.error) {
-                console.error('API error:', event.error)
-                setError(`${t('apiError')}: ${event.error}`)
-                setLoading(false)
-                return
-              }
-            } catch (e) {
-              console.error('Failed to parse event:', jsonStr, e)
-            }
-          }
-        }
-      }
-
-      if (finalResult) {
-        if (requestId === requestIdRef.current) {
-          setResult(finalResult)
-        }
-      } else {
-        if (requestId === requestIdRef.current) {
-          setError(t('noResult'))
-        }
-      }
-    } catch (err: any) {
+      const body = await response.text()
       if (requestId !== requestIdRef.current) return
-
-      if (err.name === 'AbortError') {
-        setError(t('timeout'))
-      } else {
-        setError(`${t('networkError')}: ${err.message}`)
-      }
+      if (controller.signal.aborted) throw new TranslationIssue('unavailable')
+      const verified = parseTranslation(body, pair, requestBody.prompt,
+        response.headers.get('X-Preview-Mode')==='dictionary')
+      setAnswer({...verified,request})
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return
+      const reason=err instanceof TranslationIssue ? err.message : 'unavailable'
+      const ka=language==='ka'
+      setError(reason==='offline'
+        ? (ka?'ამ ტექსტის თარგმნას ენობრივი მოდელი სჭირდება. ადგილობრივ ვერსიაში ის გამორთულია.':'This text needs a language model. The local preview only supports dictionary matches.')
+        : reason==='busy'
+          ? (ka?'ცოტა ხანში ხელახლა სცადეთ.':'Please try again in a moment.')
+          : reason==='unverified'
+            ? (ka?'თარგმანი ვერ გადავამოწმეთ. სცადეთ სხვა ფორმულირება.':'We couldn’t verify this translation. Try rephrasing the text.')
+            : (ka?'თარგმნა ვერ მოხერხდა. სცადეთ ხელახლა.':'Translation unavailable. Please try again.'))
     } finally {
       clearTimeout(timeoutId)
       if (requestId === requestIdRef.current) {
@@ -338,7 +287,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
     requestIdRef.current += 1
     setLoading(false)
     setError('')
-    setResult(null)
+    setAnswer(null)
 
     if (!inputText.trim() || inputText.length > 100 || sourceLanguage === targetLanguage) {
       debounceTimerRef.current = null
@@ -374,16 +323,15 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
   }
 
   const clearSettings = () => {
-    localStorage.clear()
+    for (const key of ['mingrelian_source_lang','mingrelian_target_lang',MODEL_STORAGE_KEY,...LEGACY_API_KEY_STORAGE_KEYS]) localStorage.removeItem(key)
 
     setOpenaiKey('')
     setAnthropicKey('')
     setSelectedModel(DEFAULT_MODEL)
     setInputText('')
     setError('')
-    setResult(null)
-    setSourceLanguage(null)
-    setTargetLanguage(null)
+    setAnswer(null)
+    setPairs({})
   }
 
   return (
@@ -393,6 +341,9 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
         hasApiKey={hasApiKey()}
         showSettings={SHOW_SETTINGS}
         translatorPage
+        heading={heading}
+        home={url('mingrelian',language)}
+        switchTo={url(tool,language==='ka'?'en':'ka')}
       />
       
       {SHOW_SETTINGS && (
@@ -414,53 +365,19 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
         <div id="about">{children}</div>
 
         {/* Language Selector Bar */}
-        <div className="mb-4 flex flex-col items-stretch justify-center gap-3 rounded-lg border border-[color:var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center sm:gap-5">
-          {/* Source language tabs */}
+        <div className="language-strip mb-4 flex flex-col items-stretch justify-center gap-3 rounded-lg border border-[color:var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center sm:gap-5">
           <div className="w-full sm:flex-1">
-            <div className="flex flex-wrap items-center justify-center gap-4 sm:justify-start">
-              {languageOptions.map((opt) => (
-                <button
-                  key={`src-${opt.value}`}
-                  type="button"
-                  onClick={() => setSourceLanguageSafe(opt.value)}
-                  aria-pressed={sourceLanguage === opt.value}
-                  className={[
-                    'whitespace-nowrap border-b-2 pb-1 text-[13px] font-medium transition-colors',
-                    sourceLanguage === opt.value
-                      ? 'border-[var(--accent)] text-[var(--accent)]'
-                      : 'border-transparent text-[var(--muted)] hover:text-[var(--foreground)]',
-                  ].join(' ')}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <LanguageTabs pair={pair} side="from" pick={pick} />
           </div>
 
           <button
             onClick={() => {
-              // Swap languages
-              const tempLang = sourceLanguage
-              setSourceLanguage(targetLanguage)
-              setTargetLanguage(tempLang)
-              
+              go({from:targetLanguage,to:sourceLanguage})
+
               // Swap text content if there's a result
               if (result) {
-                let outputText = ''
-                
-                // Get the output text based on current target language
-                if (targetLanguage === 'mingrelian') {
-                  outputText = result.mingrelian_mkhedruli || result.mingrelian_latinized
-                } else if (targetLanguage === 'georgian') {
-                  outputText = result.georgian
-                } else if (targetLanguage === 'english') {
-                  outputText = result.english
-                }
-                
-                // Swap: output becomes new input
-                setInputText(outputText)
-                // Clear result so user can translate again
-                setResult(null)
+                setInputText(result.text)
+                setAnswer(null)
               }
             }}
             className="flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-md border border-[color:var(--border)] text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
@@ -472,26 +389,8 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
             </svg>
           </button>
 
-          {/* Target language tabs */}
           <div className="w-full sm:flex-1">
-            <div className="flex flex-wrap items-center justify-center gap-4 sm:justify-end">
-              {languageOptions.map((opt) => (
-                <button
-                  key={`tgt-${opt.value}`}
-                  type="button"
-                  onClick={() => setTargetLanguageSafe(opt.value)}
-                  aria-pressed={targetLanguage === opt.value}
-                  className={[
-                    'whitespace-nowrap border-b-2 pb-1 text-[13px] font-medium transition-colors',
-                    targetLanguage === opt.value
-                      ? 'border-[var(--accent)] text-[var(--accent)]'
-                      : 'border-transparent text-[var(--muted)] hover:text-[var(--foreground)]',
-                  ].join(' ')}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <LanguageTabs pair={pair} side="to" pick={pick} />
           </div>
         </div>
 
@@ -506,8 +405,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
                 value={inputText}
                 onChange={(e) => {
                   // Keep the direction of a draft when switching the interface language.
-                  setSourceLanguage(sourceLanguage)
-                  setTargetLanguage(targetLanguage)
+                  if (!pairs[tool]) setPairs(prev=>({...prev,[tool]:pair}))
                   setInputText(e.target.value)
                 }}
                 onKeyDown={handleInputKeyDown}
@@ -543,7 +441,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
           )}
 
           {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               {error}
             </div>
           )}
@@ -553,51 +451,21 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
         <div>
           {result && (
             <div className="space-y-4">
-              {/* Show result based on target language */}
-              {targetLanguage === 'mingrelian' && (
-                <div className="flex min-h-[292px] flex-col rounded-lg border border-[color:var(--border)] bg-[var(--surface)] p-5">
-                  <div className="mb-4 text-xs font-medium text-[var(--muted)]">
-                    {t('mingrelian')}
+              <div className="flex min-h-[292px] flex-col rounded-lg border border-[color:var(--border)] bg-[var(--surface)] p-5">
+                <div className="mb-4 text-xs font-medium text-[var(--muted)]">
+                  {names[language][targetLanguage]}{usesEnglish && (language === 'ka' ? ' · ინგლისურის გავლით' : ' · via English')}
+                </div>
+                <div className="flex flex-1 flex-col">
+                  <div className="min-h-[170px] flex-1 whitespace-pre-wrap break-words pb-2 text-lg leading-relaxed text-[var(--foreground)]">
+                    {result.text}
                   </div>
-                  <div className="relative flex-1">
-                    <div className="min-h-[170px] pb-10 text-lg leading-relaxed text-[var(--foreground)]">
-                      {result.mingrelian_mkhedruli || (result.mingrelian_latinized && latinizedToMkhedruli(result.mingrelian_latinized))}
+                  {result.secondary && (
+                    <div className="rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs italic text-[var(--muted)]">
+                      {result.secondary}
                     </div>
-                    {resultTransliteration && (
-                      <div className="absolute bottom-0 left-0 right-0 rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs italic text-[var(--muted)]">
-                        {resultTransliteration}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              )}
-
-              {targetLanguage === 'georgian' && (
-                <div className="flex min-h-[292px] flex-col rounded-lg border border-[color:var(--border)] bg-[var(--surface)] p-5">
-                  <div className="mb-4 text-xs font-medium text-[var(--muted)]">
-                    {t('georgian')}
-                  </div>
-                  <div className="relative flex-1">
-                    <div className="min-h-[170px] pb-10 text-lg leading-relaxed text-[var(--foreground)]">
-                      {result.georgian}
-                    </div>
-                    {result.georgian && (
-                      <div className="absolute bottom-0 left-0 right-0 rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs italic text-[var(--muted)]">
-                        {mkhedruliToLatinized(result.georgian)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {targetLanguage === 'english' && (
-                <div className="min-h-[292px] rounded-lg border border-[color:var(--border)] bg-[var(--surface)] p-5">
-                  <div className="mb-4 text-xs font-medium text-[var(--muted)]">
-                    {t('english')}
-                  </div>
-                  <div className="text-lg leading-relaxed text-[var(--foreground)]">{result.english}</div>
-                </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -617,7 +485,7 @@ export default function TranslatorLayout({ children }: { children: ReactNode }) 
               {t('contactTitle')}
             </h3>
             <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-              {t('contactMessage')}
+              {language === 'ka' ? t('contactMessage').replace('მეგრული მთარგმნელის', heading + 'ს') : t('contactMessage').replace(t('appTitle'),heading)}
             </p>
           </div>
           <a 

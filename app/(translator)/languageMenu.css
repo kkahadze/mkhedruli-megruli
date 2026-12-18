@@ -1,0 +1,68 @@
+/* The original navbar, swap button, panels and page spacing use the production classes. */
+.bar-side .picker { position:relative; display:flex; }
+.bar-side .trigger {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;
+  border-bottom:2px solid transparent;padding-bottom:4px;color:var(--muted);font-weight:500;font-size:13px;
+}
+.bar-side .trigger:is(:hover,[aria-expanded=true]) {color:var(--foreground)}
+.bar-side .trigger.selected {color:var(--accent);border-color:var(--accent)}
+.bar-side .trigger[aria-expanded=true] svg {transform:rotate(180deg)}
+.bar-side .language-pop {
+  position:absolute;right:-8px;top:calc(100% + 9px);z-index:10;min-width:190px;
+  border:1px solid var(--border);border-radius:9px;background:var(--surface);
+  padding:5px;box-shadow:0 6px 24px #172a201a;
+}
+.bar-side .language-pop button {
+  display:flex;align-items:center;justify-content:space-between;width:100%;min-height:40px;
+  padding:9px 11px;gap:12px;font-size:14px;text-align:left;border-radius:6px;
+}
+.bar-side .language-pop button:is(:hover,:focus-visible,[aria-checked=true]) {color:var(--accent);background:var(--accent-soft)}
+.bar-side .language-pop button:focus-visible {outline:1px solid var(--accent);outline-offset:-1px}
+/* Keep the three familiar tabs and the final menu in the same order.
+   Size rows for their longest selection so the menu never wraps on its own. */
+.language-strip > div:has(> .bar-side.more) {container-type:inline-size}
+.language-strip > div:has(.picker [aria-expanded=true]) {z-index:10}
+@container (width < 310px) {
+  .bar-side.more {column-gap:10px}
+  .bar-side.more .trigger {gap:2px}
+}
+@container (width < 290px) {
+  .bar-side.more {column-gap:8px}
+  .bar-side.more > button, .bar-side.more .trigger {font-size:12px}
+  .bar-side.more .trigger svg {width:13px}
+}
+@container (width < 264px) {
+  .bar-side.more {column-gap:7px}
+}
+@container (width < 358px) {
+  html[lang=ka] .bar-side.more {column-gap:10px}
+  html[lang=ka] .bar-side.more .trigger {gap:2px}
+}
+@container (width < 338px) {
+  html[lang=ka] .bar-side.more {column-gap:8px}
+  html[lang=ka] .bar-side.more > button,
+  html[lang=ka] .bar-side.more .trigger {font-size:12px}
+  html[lang=ka] .bar-side.more .trigger svg {width:13px}
+}
+@container (305px <= width < 314px) {
+  html[lang=ka] .bar-side.more {column-gap:6px}
+}
+@container (width < 305px) {
+  html[lang=ka] .bar-side.more {
+    display:grid;grid-template-columns:repeat(2,max-content);
+    justify-items:center;gap:8px 18px;
+  }
+}
+@media(min-width:640px) and (max-width:767px) {
+  .language-strip:has(.bar-side.more) {column-gap:8px;padding-inline:10px}
+}
+@media(min-width:640px) and (max-width:739px) {
+  html[lang=ka] .language-strip:has(.bar-side.more) {flex-direction:column;gap:12px}
+  html[lang=ka] .bar-side.more {justify-content:center}
+}
+@media(max-width:639px) {
+  .bar-side .language-pop button {min-height:44px}
+}
+@media(max-width:369px) {
+  .language-strip:has(.bar-side.more) {padding-inline:10px}
+}

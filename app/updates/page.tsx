@@ -13,6 +13,12 @@ const UPDATE_GROUPS: {
   updates: TranslationKey[]
 }[] = [
   {
+    id: 'december-2026',
+    date: '2026-12',
+    label: 'updatesDecember2026',
+    updates: ['updatesLanguages'],
+  },
+  {
     id: 'november-2026',
     date: '2026-11',
     label: 'updatesNovember2026',
