@@ -6,6 +6,9 @@ import { translatorUrls } from '@/utils/translatorUrls'
 import { useLanguage } from '@/contexts/LanguageContext'
 
 interface NavbarProps {
+  heading?: string
+  switchTo?: string
+  home?: string
   onSettingsClick?: () => void
   hasApiKey: boolean
   showSettings?: boolean
@@ -13,6 +16,7 @@ interface NavbarProps {
 }
 
 export default function Navbar({
+  heading, switchTo, home,
   onSettingsClick,
   hasApiKey,
   showSettings = true,
@@ -42,9 +46,9 @@ export default function Navbar({
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-[72px] items-center justify-between gap-4">
           <Link
-            href={translatorUrls[language]}
+            href={home ?? translatorUrls[language]}
             className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
-            aria-label={t('appTitle')}
+            aria-label={heading ?? t('appTitle')}
           >
             <Image
               src="/mkhedruli-logo.png"
@@ -54,14 +58,14 @@ export default function Navbar({
               className="h-9 w-9 shrink-0 rounded-md"
             />
             <BrandTitle className="truncate text-[15px] font-semibold text-[var(--foreground)] sm:text-base">
-              {t('appTitle')}
+              {heading ?? t('appTitle')}
             </BrandTitle>
           </Link>
           
           <div className="flex shrink-0 items-center gap-2">
             {/* Language Toggle */}
             {translatorPage ? (
-              <Link href={translatorUrls[otherLanguage]} hrefLang={otherLanguage} {...switchProps}>{switchContent}</Link>
+              <Link scroll={false} href={switchTo ?? translatorUrls[otherLanguage]} hrefLang={otherLanguage} {...switchProps}>{switchContent}</Link>
             ) : (
               <button type="button" onClick={() => setLanguage(otherLanguage)} {...switchProps}>{switchContent}</button>
             )}

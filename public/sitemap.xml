@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://www.mkhedruli.com/</loc>
-  </url>
-  <url>
-    <loc>https://www.mkhedruli.com/ka</loc>
-  </url>
-  <url>
-    <loc>https://www.mkhedruli.com/updates</loc>
-  </url>
+  <url><loc>https://www.mkhedruli.com/</loc></url>
+  <url><loc>https://www.mkhedruli.com/ka</loc></url>
+  <url><loc>https://www.mkhedruli.com/georgian</loc></url>
+  <url><loc>https://www.mkhedruli.com/ka/georgian</loc></url>
+  <url><loc>https://www.mkhedruli.com/svan</loc></url>
+  <url><loc>https://www.mkhedruli.com/ka/svan</loc></url>
+  <url><loc>https://www.mkhedruli.com/tsova-tush</loc></url>
+  <url><loc>https://www.mkhedruli.com/ka/tsova-tush</loc></url>
+  <url><loc>https://www.mkhedruli.com/updates</loc></url>
 </urlset>
